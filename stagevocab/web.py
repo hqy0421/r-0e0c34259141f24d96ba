@@ -7,7 +7,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from .library import DEMOS, Library
-from .motion import parse_clip, phases
+from .motion import missing_wrists, parse_clip, phases
 from .practice import PracticeRoom
 from .review import ReviewDesk
 from .suggest import Suggestions
@@ -15,6 +15,7 @@ from stagevocab.teaching.desk import Document, TeachingDesk
 from stagevocab.teaching.lessons import StaleOutline
 
 STATIC = Path(__file__).with_name("static")
+WRIST_LABELS = {"left_wrist": "左腕", "right_wrist": "右腕"}
 ASSETS = {
     "/": ("index.html", "text/html"),
     "/studio.js": ("studio.js", "text/javascript"),
@@ -35,9 +36,13 @@ class Studio:
         self.teaching = TeachingDesk(self.library)
 
     def inspect(self, clip):
+        suggestion = self.suggestions.for_clip(clip)
         return {"clip": clip.record(), "id": clip.identity,
                 "phases": [part.record() for part in phases(clip)],
-                "ranking": self.suggestions.for_clip(clip)}
+                "missing": missing_report(clip),
+                "ranking": suggestion["ranking"],
+                "conclusive": suggestion["conclusive"],
+                "reason": suggestion["reason"]}
 
     def route(self, method, path, query, data):
         if path.startswith("/api/classroom/"):
@@ -88,6 +93,16 @@ def positive_int(value):
     if type(value) is not int or value < 1:
         raise ValueError("需要有效的确认编号")
     return value
+
+
+def missing_report(clip):
+    """Which wrist is occluded on which frames, using original frame indexes."""
+    rows = []
+    for wrist, indexes in missing_wrists(clip).items():
+        if indexes:
+            rows.append({"joint": wrist, "label": WRIST_LABELS[wrist],
+                         "frames": indexes, "count": len(indexes)})
+    return {"joints": rows, "total": sum(row["count"] for row in rows)}
 
 
 def handler(studio):

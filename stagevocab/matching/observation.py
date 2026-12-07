@@ -34,9 +34,14 @@ def report_checks(clip,raw):
         arc=part[row["phase"]]
         actual=arc.values[row["metric"]]
         lo,hi=row["lower"],row["upper"]
-        result="偏低" if actual<lo else "偏高" if actual>hi else "范围内"
+        if actual is None:
+            result="缺测"
+        else:
+            result="偏低" if actual<lo else "偏高" if actual>hi else "范围内"
+        support=list(arc.support[row["metric"]])
         results.append({**row,"range":[arc.start,arc.stop],"start_at":clip.frames[arc.start].at,
-                        "end_at":clip.frames[arc.stop-1].at,"value":actual,"assessment":result,
+                        "end_at":clip.frames[arc.stop-1].at,"value":actual,
+                        "support":support,"assessment":result,
                         "label":METRICS[row["metric"]]})
     return {"id":clip.identity,"name":rubric["name"],"checks":results,
-            "outside":sum(row["assessment"]!="范围内" for row in results)}
+            "outside":sum(row["assessment"] not in ("范围内","缺测") for row in results)}

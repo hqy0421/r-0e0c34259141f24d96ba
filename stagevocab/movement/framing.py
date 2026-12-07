@@ -52,6 +52,9 @@ def camera_check(clip,raw):
     for index,frame in enumerate(clip.frames):
         warnings=[]
         for name,point in zip(JOINTS,frame.points):
+            if point is None:
+                # Occluded joints have no image coordinate to check.
+                continue
             decision,edge,clearance=zone(point,crop)
             info=totals[name]
             before=info["worst_clearance"]

@@ -79,7 +79,7 @@ export async function observationDesk(root,context) {
   function show(view) {
     result.replaceChildren(row(badge('原片来源',view.id.slice(0,10)+'…'),badge('观察项数',view.checks.length),badge('超出这个范围',view.outside)),
       table(['观察项','阶段','读数','下限','上限','检查结果','源片帧围'],view.checks.map(item=>[
-        item.name,item.phase,number(item.value,5),number(item.lower),number(item.upper),item.assessment,
+        item.name,item.phase,item.value==null?'缺测':number(item.value,5),number(item.lower),number(item.upper),item.assessment,
         button((item.range[0]+1)+'–'+item.range[1],()=>{
           const [start,stop]=item.range;
           const middle=Math.floor((start+stop-1)/2);

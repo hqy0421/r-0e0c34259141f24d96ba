@@ -14,8 +14,11 @@ class ReviewDesk:
         if not isinstance(rationale, str) or len(rationale.strip()) > 400:
             raise ValueError("确认说明最多 400 字")
         clip = self.library.get(clip_id)
-        ranked = self.suggestions.for_clip(clip)
-        evidence = {"adapter": self.suggestions.adapter_name, "rows": ranked}
+        suggestion = self.suggestions.for_clip(clip)
+        evidence = {"adapter": self.suggestions.adapter_name,
+                    "conclusive": suggestion["conclusive"],
+                    "reason": suggestion["reason"],
+                    "rows": suggestion["ranking"]}
         with self.library.write() as db:
             cursor = db.execute(
                 "INSERT INTO reviews (clip_id, word_id, rationale, suggestions) VALUES (?, ?, ?, ?)",
@@ -45,10 +48,13 @@ class ReviewDesk:
         data = dict(row)
         snapshot = json.loads(data.pop("suggestions"))
         ranked = snapshot["rows"]
-        head = ranked[0]["word"] if ranked else None
+        conclusive = snapshot.get("conclusive", True)
+        head = ranked[0]["word"] if ranked and conclusive else None
         word = self.library.vocabulary()[data.pop("word_id")]
         data.update(
-            word=word.record(), proposed=head, ranking=ranked, adapter=snapshot["adapter"],
+            word=word.record(), proposed=head, ranking=ranked,
+            adapter=snapshot["adapter"], conclusive=conclusive,
+            reason=snapshot.get("reason", ""),
             outcome="无建议" if head is None else "一致" if head["id"] == word.id else "错例",
         )
         return data

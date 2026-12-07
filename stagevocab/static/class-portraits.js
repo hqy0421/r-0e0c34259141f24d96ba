@@ -6,7 +6,7 @@ export const jointNames={left_shoulder:'左肩',right_shoulder:'右肩',left_elb
   right_elbow:'右肘',left_wrist:'左腕',right_wrist:'右腕',hip:'胯位'};
 
 export function bounds(frames) {
-  const all=frames.flatMap(frame=>Object.values(frame.joints));
+  const all=frames.flatMap(frame=>Object.values(frame.joints)).filter(value=>value!=null);
   const xs=all.map(value=>value[0]),ys=all.map(value=>value[1]);
   return [Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys)];
 }
@@ -21,10 +21,21 @@ export function portrait(frame,extent,chosen) {
   for(let x=25;x<width;x+=35)canvas.append(svg('line',{x1:x,x2:x,y1:10,y2:height-10,stroke:'#dce8dd'}));
   for(let y=25;y<height;y+=35)canvas.append(svg('line',{x1:15,x2:width-15,y1:y,y2:y,stroke:'#dce8dd'}));
   for(const [a,b] of bones) {
+    if(frame.joints[a]==null||frame.joints[b]==null)continue;
     const [x1,y1]=map(frame.joints[a]),[x2,y2]=map(frame.joints[b]);
     canvas.append(svg('line',{x1,y1,x2,y2,stroke:b==='right_wrist'?'#ae6a42':'#537f73','stroke-width':5,'stroke-linecap':'round'}));
   }
   for(const [name,pair] of Object.entries(frame.joints)) {
+    if(pair==null) {
+      const elbow=frame.joints[name==='left_wrist'?'left_elbow':'right_elbow'];
+      if(elbow==null)continue;
+      const [cx,cy]=map(elbow);
+      const mark=svg('circle',{cx,cy,r:9,fill:'none',stroke:'#a24630','stroke-dasharray':'4 3','stroke-width':2});
+      mark.append(svg('title',{},jointNames[name]+' 缺测（道具遮挡）'));
+      canvas.append(mark);
+      if(name===chosen)canvas.append(svg('text',{x:cx+13,y:cy-7,fill:'#a24630'},jointNames[name]+' 缺测'));
+      continue;
+    }
     const [cx,cy]=map(pair);
     const active=name===chosen;
     const mark=svg('circle',{cx,cy,r:active?8:5,fill:active?'#ab583c':'#386452'});

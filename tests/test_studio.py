@@ -6,8 +6,8 @@ import unittest
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from stagevocab.library import Library, synthetic
-from stagevocab.motion import parse_clip, phases
+from stagevocab.library import Library, synthetic, with_occlusion, OCCLUSION_HIDDEN
+from stagevocab.motion import parse_clip, phases, missing_wrists
 from stagevocab.suggest import Suggestions
 from stagevocab.web import make_server
 
@@ -33,6 +33,67 @@ class MotionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "严格递增"):
             parse_clip(source)
 
+    def test_occluded_wrist_is_kept_missing_and_only_visible_frames_count(self):
+        clip = with_occlusion("wing", OCCLUSION_HIDDEN)
+        # Original coordinates are preserved as null, never interpolated.
+        self.assertIsNone(clip.frames[7].joint("right_wrist"))
+        self.assertIsNotNone(clip.frames[5].joint("right_wrist"))
+        report = missing_wrists(clip)
+        self.assertEqual(report["right_wrist"], [6, 7, 8, 9, 10, 11])
+        self.assertEqual(report["left_wrist"], [])
+        # Identity round trip keeps the null readings.
+        self.assertEqual(parse_clip(clip.record()).identity, clip.identity)
+        stroke = next(part for part in phases(clip) if part.name == "主动作")
+        self.assertIsNone(stroke.values["right_height"])
+        self.assertEqual(stroke.support["right_height"], ())
+        # The visible left wrist is still measured, only from its visible frames.
+        self.assertIsNotNone(stroke.values["left_height"])
+        self.assertEqual(stroke.support["left_height"], tuple(range(6, 12)))
+        # A non-wrist joint is never allowed to go missing.
+        bad = synthetic("wing").record()
+        bad["frames"][3]["joints"]["hip"] = None
+        with self.assertRaisesRegex(ValueError, "仅手腕"):
+            parse_clip(bad)
+
+    def test_key_phase_fully_occluded_withholds_conclusion(self):
+        with TemporaryDirectory() as directory:
+            library = Library(Path(directory) / "lesson.sqlite3")
+            suggestions = Suggestions(library)
+            partial = suggestions.for_clip(with_occlusion("wing", OCCLUSION_HIDDEN))
+            self.assertTrue(partial["conclusive"])
+            hidden = {"left_wrist": (6, 7, 8, 9, 10, 11),
+                      "right_wrist": (6, 7, 8, 9, 10, 11)}
+            blind = suggestions.for_clip(with_occlusion("wing", hidden))
+            self.assertFalse(blind["conclusive"])
+            self.assertIn("主动作", blind["reason"])
+            # Every candidate shares the blind spot; ranking rows still exist.
+            self.assertEqual(len(blind["ranking"]), len(library.vocabulary()))
+
+    def test_evidence_uses_only_co_observed_metrics_and_visible_windows(self):
+        with TemporaryDirectory() as directory:
+            library = Library(Path(directory) / "lesson.sqlite3")
+            suggestions = Suggestions(library)
+            clip = with_occlusion("wing", OCCLUSION_HIDDEN)
+            result = suggestions.for_clip(clip)
+            top = next(row for row in result["ranking"] if row["word"]["id"] == "wing")
+            # No admissible detail references a metric missing on either side.
+            self.assertNotIn(("主动作", "right_height"),
+                             {(d["phase"], d["metric"]) for d in top["evidence"]})
+            needed = {"spread": ("left_wrist", "right_wrist")}
+            for detail in top["evidence"]:
+                wrists = needed.get(detail["metric"],
+                                    (("left_wrist",) if detail["metric"].startswith("left")
+                                     else ("right_wrist",)))
+                self.assertTrue(all(clip.frames[i].joint(wrist) is not None
+                                    for wrist in wrists
+                                    for i in range(detail["source"][0], detail["source"][1])))
+            unobserved = {(row["phase"], row["metric"]) for row in top["unobserved"]}
+            self.assertIn(("主动作", "right_height"), unobserved)
+            # Each visible window lies inside the metric's supporting frames.
+            for detail in top["evidence"]:
+                support = set(detail["source_support"])
+                self.assertTrue(set(range(detail["source"][0], detail["source"][1])).issubset(support))
+
     def test_phase_intervals_cover_source_once_and_measure_real_change(self):
         clip = synthetic("wing")
         parts = phases(clip)
@@ -48,8 +109,9 @@ class MotionTests(unittest.TestCase):
             for label in ("wing", "seed", "gather", "shelter", "marker"):
                 clip = synthetic(label, 1.4, 9)
                 result = suggestions.for_clip(clip)
-                self.assertEqual(result[0]["word"]["id"], label)
-                self.assertLess(result[0]["distance"], .001)
+                self.assertTrue(result["conclusive"])
+                self.assertEqual(result["ranking"][0]["word"]["id"], label)
+                self.assertLess(result["ranking"][0]["distance"], .001)
             motion = phases(synthetic("wing"))
             result = suggestions.contrast("wing", "seed")
             self.assertEqual(result["rival"]["id"], "seed")
@@ -89,6 +151,7 @@ class HTTPStudioTests(unittest.TestCase):
         clip_id = demo["id"]
         reviewed = self.api("/clips/" + clip_id)
         self.assertEqual(reviewed["ranking"][0]["word"]["id"], "wing")
+        self.assertTrue(reviewed["conclusive"])
         review = self.api("/reviews", {"clip_id": clip_id, "word_id": "seed", "rationale": "教学语境"})
         self.assertEqual(review["outcome"], "错例")
         self.assertEqual(review["proposed"]["id"], "wing")
@@ -127,6 +190,44 @@ class HTTPStudioTests(unittest.TestCase):
             self.assertEqual(failure.exception.code, 400)
         self.assertEqual(self.api("/reviews"), [])
         self.assertEqual(self.api("/exercises"), [])
+
+    def test_occluded_demo_reports_missing_frames_and_withholds_or_confirms(self):
+        demo = self.api("/demos/occlusion")
+        inspected = self.api("/clips/" + demo["id"])
+        # Replay metadata names the wrist and the exact frames not observed.
+        self.assertEqual(inspected["missing"]["joints"][0]["joint"], "right_wrist")
+        self.assertEqual(inspected["missing"]["joints"][0]["frames"], [6, 7, 8, 9, 10, 11])
+        # Stored media keeps the null original coordinates.
+        self.assertIsNone(self.api("/media/" + demo["id"])["frames"][7]["joints"]["right_wrist"])
+        # The left wrist still carries the key action, so a ranking is allowed.
+        self.assertTrue(inspected["conclusive"])
+        top = inspected["ranking"][0]
+        stroke_evidence = [row for row in top["evidence"] if row["phase"] == "主动作"]
+        self.assertTrue(stroke_evidence)
+        for row in stroke_evidence:
+            # Every clickable interval contains only frames where the metric wrist is visible.
+            raw = inspected["clip"]["frames"]
+            wrists = ("left_wrist",) if row["metric"].startswith("left") else (
+                ("right_wrist",) if row["metric"].startswith("right") else
+                ("left_wrist", "right_wrist"))
+            self.assertTrue(all(all(raw[i]["joints"][w] is not None for w in wrists)
+                                for i in range(row["source"][0], row["source"][1])))
+        # Teacher can still confirm; the snapshot stores the visible-evidence ranking.
+        record = self.api("/reviews", {"clip_id": demo["id"], "word_id": "wing"})
+        self.assertEqual(record["outcome"], "一致")
+
+    def test_fully_blind_clip_withholds_first_choice_but_allows_confirmation(self):
+        payload = with_occlusion("wing", {
+            "left_wrist": (6, 7, 8, 9, 10, 11),
+            "right_wrist": (6, 7, 8, 9, 10, 11),
+        }).record()
+        clip_id = self.api("/clips", payload)["id"]
+        inspected = self.api("/clips/" + clip_id)
+        self.assertFalse(inspected["conclusive"])
+        self.assertIn("主动作", inspected["reason"])
+        record = self.api("/reviews", {"clip_id": clip_id, "word_id": "seed"})
+        self.assertEqual(record["outcome"], "无建议")
+        self.assertIsNone(record["proposed"])
 
 
 if __name__ == "__main__":

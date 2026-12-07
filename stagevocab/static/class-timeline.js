@@ -105,7 +105,9 @@ export async function timelineDesk(root,context) {
       try{
         const result=await call(base+'/frame',{index});
         if(!context.alive()||serial!==reading)return;
-        const rows=result.joints.map(joint=>[jointNames[joint.id],number(joint.x),number(joint.y),number(joint.body_x),number(joint.body_y)]);
+        const rows=result.joints.map(joint=>joint.missing
+          ?[jointNames[joint.id],'缺测','缺测','缺测','缺测']
+          :[jointNames[joint.id],number(joint.x),number(joint.y),number(joint.body_x),number(joint.body_y)]);
         stats.replaceChildren(table(['关节','画面 x','画面 y','肩宽归一 x','肩宽归一 y'],rows));
       }catch(error){if(context.alive()&&serial===reading)message(help,error.message,true);}
     },65);

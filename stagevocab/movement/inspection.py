@@ -21,6 +21,8 @@ def shoulder_change(first,second):
 
 def elbow_angle(frame,side):
     shoulder,elbow,wrist=(frame.joint(side+"_"+joint) for joint in ("shoulder","elbow","wrist"))
+    if wrist is None:
+        return None
     a=shoulder[0]-elbow[0],shoulder[1]-elbow[1]
     b=wrist[0]-elbow[0],wrist[1]-elbow[1]
     divisor=hypot(*a)*hypot(*b)
@@ -31,7 +33,7 @@ def elbow_angle(frame,side):
 
 
 def image_extent(clip):
-    all_points=[point for frame in clip.frames for point in frame.points]
+    all_points=[point for frame in clip.frames for point in frame.points if point is not None]
     return [min(row[0] for row in all_points),min(row[1] for row in all_points),
             max(row[0] for row in all_points),max(row[1] for row in all_points)]
 
@@ -47,8 +49,13 @@ def diagnostics(clip,raw):
         second=clip.frames[index]
         weight=shoulder_change(first,second)
         left,right=body_points(first),body_points(second)
-        moved=[(name,dist(left[JOINTS.index(name)],right[JOINTS.index(name)]))
-               for name in ("left_wrist","right_wrist")]
+        moved=[]
+        for name in ("left_wrist","right_wrist"):
+            slot=JOINTS.index(name)
+            # A wrist hidden on either side of the gap has no measurable jump.
+            if left[slot] is None or right[slot] is None:
+                continue
+            moved.append((name,dist(left[slot],right[slot])))
         row=[]
         if event["above"]:
             row.append({"kind":"不等间隔","actual":event["length"],"limit":timing["median"]*config["gap_factor"],"unit":"ms"})
@@ -72,6 +79,8 @@ def diagnostics(clip,raw):
         stage=next(arc.name for arc in sections if arc.start<=index<arc.stop)
         index_quality.append({"index":index,"at":frame.at,"phase":stage,"scale":shoulder_scale(frame),
                               "left_angle":elbow_angle(frame,"left"),"right_angle":elbow_angle(frame,"right"),
+                              "occluded":[name for name in ("left_wrist","right_wrist")
+                                          if frame.joint(name) is None],
                               "flags":lookup.get(index,[])})
     return {
         "id":clip.identity,"frame_count":len(clip.frames),"bounds":image_extent(clip),"config":config,
@@ -89,7 +98,13 @@ def inspect_frame(clip,index):
         raise ValueError("请选已有的源片帧。")
     frame=clip.frames[index]
     readings=body_points(frame)
-    joints=[{"id":name,"x":point[0],"y":point[1],"body_x":local[0],"body_y":local[1]}
-            for name,point,local in zip(JOINTS,frame.points,readings)]
-    links=[{"start":a,"stop":b,"size":dist(frame.joint(a),frame.joint(b))} for a,b in LINKS]
+    joints=[]
+    for name,point,local in zip(JOINTS,frame.points,readings):
+        if point is None:
+            joints.append({"id":name,"x":None,"y":None,"body_x":None,"body_y":None,"missing":True})
+        else:
+            joints.append({"id":name,"x":point[0],"y":point[1],"body_x":local[0],"body_y":local[1],
+                           "missing":False})
+    links=[{"start":a,"stop":b,"size":(None if frame.joint(a) is None or frame.joint(b) is None
+                                       else dist(frame.joint(a),frame.joint(b)))} for a,b in LINKS]
     return {"index":index,"at":frame.at,"joints":joints,"links":links}

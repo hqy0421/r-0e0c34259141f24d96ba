@@ -5,6 +5,7 @@ from xml.etree import ElementTree as ET
 from datetime import datetime, timezone
 
 from stagevocab.movement.inspection import LINKS,image_extent
+from stagevocab.motion import JOINTS
 
 
 def plain(value):
@@ -53,11 +54,16 @@ def frame_plot(clip,index,extent=None):
                     attrib={"aria-label":"原片第 "+str(index+1)+" 帧"})
     ET.SubElement(root,"rect",x="0",y="0",width="184",height="135",fill="#ecf3eb")
     for first,last in LINKS:
-        a,b=pos(points.joint(first)),pos(points.joint(last))
+        start,end=points.joint(first),points.joint(last)
+        if start is None or end is None:
+            continue
+        a,b=pos(start),pos(end)
         ink="#ab6346" if last=="right_wrist" else "#486f62"
         ET.SubElement(root,"line",x1=f"{a[0]:g}",x2=f"{b[0]:g}",y1=f"{a[1]:g}",y2=f"{b[1]:g}",
                       stroke=ink,attrib={"stroke-width":"3","stroke-linecap":"round"})
-    for value in points.points:
+    for name,value in zip(JOINTS,points.points):
+        if value is None:
+            continue
         x,y=pos(value)
         ET.SubElement(root,"circle",cx=f"{x:g}",cy=f"{y:g}",r="2.8",fill="#466c5b")
     return ET.tostring(root,encoding="unicode")

@@ -20,7 +20,10 @@ def coordinate_rows(clip,start,stop,which):
         for joint in value["joints"]:
             if which and joint["id"]!=which:
                 continue
-            rows.append((index+1,value["at"],phase,joint["id"],joint["x"],joint["y"],joint["body_x"],joint["body_y"]))
+            if joint.get("missing"):
+                rows.append((index+1,value["at"],phase,joint["id"],"","","",""))
+            else:
+                rows.append((index+1,value["at"],phase,joint["id"],joint["x"],joint["y"],joint["body_x"],joint["body_y"]))
     return rows
 
 

@@ -162,7 +162,42 @@ try {
   assert.match(calendar, /SUMMARY:课堂时序复核/);
   await page.evaluate(() => press('关闭课堂准备'));
   assert.equal(await page.evaluate(() => document.querySelector('#candidate').value), 'wing');
-  console.log('Edge passed: original candidate, teacher review, wrong and correct practice answers, source labels, exact-frame note, camera bounds, rubric, and saved weekly lesson export.');
+
+  // Occluded-wrist clip: the prop hides the right wrist for the whole key action.
+  await page.evaluate(() => {
+    document.querySelector('#demos').value = 'occlusion';
+    document.querySelector('#open-demo').click();
+  });
+  await until(() => page.evaluate(() =>
+    document.querySelector('#missing-summary').textContent.includes('右腕') &&
+    document.querySelector('#missing-summary').textContent.includes('缺测 6 帧')),
+  'missing summary names the wrist and frame count');
+  await until(() => page.evaluate(() => {
+    const ticks = [...document.querySelectorAll('#source-player .occlusion-tick.is-missing')];
+    return ticks.length === 6 && ticks.every(tick => tick.title.includes('右腕'));
+  }), 'frame track marks exactly the occluded right-wrist frames');
+  await until(() => page.evaluate(() => {
+    const buttons = [...document.querySelectorAll('#evidence button')];
+    return buttons.length > 0 && buttons.every(item => item.textContent.includes('可见帧'));
+  }), 'evidence rows only offer intervals labelled as visible');
+  await page.evaluate(() => {
+    const row = [...document.querySelectorAll('#evidence button')]
+      .find(item => item.textContent.includes('主动作'));
+    row?.click();
+  });
+  await until(() => page.evaluate(() => {
+    const highlighted = [...document.querySelectorAll('#source-player .occlusion-tick.in-window')];
+    return highlighted.length > 0 && highlighted.every(tick => !tick.classList.contains('is-missing'));
+  }), 'clicking a difference jumps to an interval with no occluded frame');
+  await page.evaluate(() => {
+    document.querySelector('#confirmed-word').value = 'wing';
+    document.querySelector('#review-form').requestSubmit();
+  });
+  await until(() => page.evaluate(() =>
+    document.querySelector('#reviews article')?.textContent.includes('一致')),
+  'occluded clip still confirms from the visible left-wrist evidence');
+
+  console.log('Edge passed: original candidate, teacher review, wrong and correct practice answers, source labels, exact-frame note, camera bounds, rubric, saved weekly lesson export, and occluded-wrist evidence gating.');
 } catch (error) {
   const view = page ? await page.evaluate(() => (document.querySelector('dialog[open]') || document.body).innerText.slice(-550)).catch(() => '') : '';
   throw new Error(error.message + '\n' + view + '\n' + logs.slice(-1700), { cause: error });

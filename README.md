@@ -23,9 +23,13 @@ python -B -m stagevocab.web --db stagevocab.sqlite3 --port 8765
 
 `frames` 是 9–900 项数组。每项是 `{"at": 0, "joints": {...}}`，`at` 是 0–60000 范围内严格递增的毫秒整数。关节带两个有限图像坐标 `[x, y]`，画面右方为 +x，下方为 +y。需要 `left_shoulder`、`right_shoulder`、`left_elbow`、`right_elbow`、`left_wrist`、`right_wrist`、`hip`。导出一份内置样本可用于验证导入。
 
+道具可能在某些帧挡住手腕：`left_wrist` 或 `right_wrist` 允许写作 `null` 表示该帧缺测，肩、肘、胯仍须每帧可见。缺测读数按原样保存为 `null`，不做插值；身份哈希同样包含缺测状态。每条腕部指标只从该腕实际可见的帧计算，并记录支撑帧号；两侧片中有一侧缺测的指标不参与候选比较。主动作阶段双腕都没有可观察证据时，工作台不给出首选，只列出仍可比较的项。回放页用帧轨和画面标记显示缺测的是哪只腕、哪几帧；点开一条差异时，双播放器跳到该指标所需腕在两侧都可见的最长连续原片区间。
+
 ```bash
 python -B -c 'from stagevocab.library import synthetic; print(synthetic("seed").encode())' > /tmp/stagevocab-seed.json
 ```
+
+「道具挡腕短片」试片在主动作阶段（第 7–12 帧）将右腕标记为缺测，可用于验证只基于共同可见证据的比较与可见区间跳转。
 
 内容身份只取决于规范化后的坐标和时间序列，与文件名及 JSON 对象键顺序无关。动作特征按肩宽归一，按帧分为预备、主动作、收势。API 的区间以零起始帧号表示，左闭右开，页面使用从 1 起算的帧号。候选「距离」越小越相似，数值由各阶段特征差异产生。
 

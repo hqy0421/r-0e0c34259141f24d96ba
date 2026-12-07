@@ -21,10 +21,12 @@ function plot(frame,model,active) {
   const bones=[['left_shoulder','right_shoulder'],['left_shoulder','hip'],['right_shoulder','hip'],
     ['left_shoulder','left_elbow'],['right_shoulder','right_elbow'],['left_elbow','left_wrist'],['right_elbow','right_wrist']];
   for(const [first,last] of bones) {
+    if(frame.joints[first]==null||frame.joints[last]==null)continue;
     const [x1,y1]=map(...frame.joints[first]),[x2,y2]=map(...frame.joints[last]);
     shape.append(svg('line',{x1,y1,x2,y2,stroke:ink[last],'stroke-width':3.6,'stroke-linecap':'round'}));
   }
   for(const [name,xy] of Object.entries(frame.joints)){
+    if(xy==null)continue;
     const [cx,cy]=map(...xy);
     const warning=active?.points.find(mark=>mark.joint===name);
     const color=warning?.decision==='出框'?'#a24630':ink[name];

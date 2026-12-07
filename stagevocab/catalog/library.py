@@ -45,7 +45,35 @@ DEMOS = {
     "overlap": ("腕位误判短片", "情境是把种子留给下次排练。先查看模型首选，再由教师确认。", "wing", .95, 3),
     "closing": ("合拢短片", "观察两腕靠拢后的左腕。", "shelter", 1.12, -2),
     "single": ("单腕短片", "注意静止一侧。", "marker", 1.08, 1),
+    "occlusion": ("道具挡腕短片", "道具在主动作阶段挡住右腕，只比较两段片都看得见的动作。", "wing", .98, 0),
 }
+
+
+def with_occlusion(word, hidden, scale=1.0, offset=0):
+    """Return a synthetic clip with selected wrist frames marked unobserved.
+
+    ``hidden`` maps a wrist joint name to global frame indexes. The original
+    coordinates are replaced by ``None`` rather than interpolated, so the
+    missing readings stay missing end to end.
+    """
+    payload = synthetic(word, scale, offset).record()
+    for wrist, indexes in hidden.items():
+        for index in indexes:
+            payload["frames"][index]["joints"][wrist] = None
+    return parse_clip(payload)
+
+
+# Prop covers the right wrist across the whole key action (frames 6-11, the
+# middle third), so the key-phase right-side evidence is genuinely absent.
+OCCLUSION_HIDDEN = {"right_wrist": (6, 7, 8, 9, 10, 11)}
+
+
+def demo_clip(name):
+    """Build the clip backing a demo, including occluded-wrist samples."""
+    title, note, word, scale, offset = DEMOS[name]
+    if name == "occlusion":
+        return with_occlusion(word, OCCLUSION_HIDDEN, scale, offset)
+    return synthetic(word, scale, offset)
 
 
 def synthetic(word, scale=1.0, offset=0):
@@ -127,5 +155,5 @@ class Library:
         if name not in DEMOS:
             raise KeyError("找不到试片")
         title, note, word, scale, offset = DEMOS[name]
-        clip = synthetic(word, scale, offset)
+        clip = demo_clip(name)
         return {"id": self.put(clip), "title": title, "note": note}
